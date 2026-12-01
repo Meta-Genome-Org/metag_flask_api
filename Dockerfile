@@ -1,5 +1,5 @@
 # Use the official Python image as the parent image
-FROM python:3.15-slim-trixie@sha256:63bb298d2b7b88f176f51b5189f54ce6535c997682ea70885d2132f5d473a8a5
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 # Apply Debian security fixes the base image doesn't include yet. CI passes
 # today's date as OS_UPDATES_DATE so this layer is rebuilt at least daily.
