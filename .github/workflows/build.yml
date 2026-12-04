@@ -129,6 +129,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
       PR_URL: ${{ github.event.pull_request.html_url }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@21025c705c08248db411dc16f3619e6b5f9ea21a # v2
@@ -179,6 +180,12 @@ jobs:
 
       - if: steps.check.outputs.digest_only == 'true' || steps.minor.outputs.non_major == 'true'
         run: |
-          gh pr merge --squash "$PR_URL"
+          state=$(gh pr view "$PR_URL" --json mergeStateStatus --jq .mergeStateStatus)
+          if [ "$state" = "BEHIND" ]; then
+            # Tests ran against an older base, so ask Dependabot to rebase; the new head reruns CI
+            gh pr comment "$PR_URL" --body "@dependabot rebase"
+            exit 0
+          fi
+          gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
           # Merges by GITHUB_TOKEN don't trigger push workflows, so publish explicitly
           gh workflow run build.yml --ref main
