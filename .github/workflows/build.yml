@@ -145,7 +145,7 @@ jobs:
           ok = (
               os.environ["ECOSYSTEM"] not in ("docker", "docker-compose")
               and bool(deps)
-              and all(d.get("updateType") in ("version-update:semver-minor", "version-update:semver-patch") for d in deps)
+              and all(d.get("dependencyName") != "cdcs" and d.get("updateType") in ("version-update:semver-minor", "version-update:semver-patch") for d in deps)
           )
           print("minor/patch update to a code dependency" if ok else "major, Docker, or unknown update; leaving for review")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
