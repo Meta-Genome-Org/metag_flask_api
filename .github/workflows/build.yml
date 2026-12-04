@@ -94,10 +94,30 @@ jobs:
       - if: github.event_name != 'pull_request'
         run: echo "Pushed \`${IMAGE}@${{ steps.push.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
 
-  # Dependabot PRs that only change image digests (same tag, rebuilt upstream)
-  # merge once the build and scan above pass. Anything else waits for a human.
+  test:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.15"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - run: python -m pytest
+
+  # Dependabot PRs merge once the build, scan and tests pass, unless they are
+  # Docker tag bumps or a major version. Digest-only bumps (same tag, rebuilt
+  # upstream) merge on the same terms as before. Anything else waits for a human.
   automerge:
-    needs: build
+    needs: [build, test]
     if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     permissions:
@@ -109,6 +129,28 @@ jobs:
       GH_REPO: ${{ github.repository }}
       PR_URL: ${{ github.event.pull_request.html_url }}
     steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@21025c705c08248db411dc16f3619e6b5f9ea21a # v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: minor
+        shell: python
+        env:
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
+          DEPS: ${{ steps.meta.outputs.updated-dependencies-json }}
+        run: |
+          import json, os
+          deps = json.loads(os.environ["DEPS"] or "[]")
+          ok = (
+              os.environ["ECOSYSTEM"] not in ("docker", "docker-compose")
+              and bool(deps)
+              and all(d.get("updateType") in ("version-update:semver-minor", "version-update:semver-patch") for d in deps)
+          )
+          print("minor/patch update to a code dependency" if ok else "major, Docker, or unknown update; leaving for review")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"non_major={str(ok).lower()}\n")
+
       - id: check
         shell: python
         run: |
@@ -134,7 +176,7 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"digest_only={str(only_digests).lower()}\n")
 
-      - if: steps.check.outputs.digest_only == 'true'
+      - if: steps.check.outputs.digest_only == 'true' || steps.minor.outputs.non_major == 'true'
         run: |
           gh pr merge --squash "$PR_URL"
           # Merges by GITHUB_TOKEN don't trigger push workflows, so publish explicitly
